@@ -2,7 +2,7 @@
 
 Wine 11.23 Staging with fixes for the official Windows LINE client. LINE's binaries are not modified.
 This is a draft: nothing has been released. Patches 0004 to 0006 pass the helper's tests; LINE has only been
-run up to its sign-in screen on this build.
+checked up to its sign-in screen.
 
 | Patch | Fixes |
 | --- | --- |
@@ -29,15 +29,27 @@ Relocatable tarball, on Ubuntu 24.04 with the packages listed in `.github/workfl
 ./build.sh
 ```
 
+The same build runs on GitHub Actions: start the `build` workflow and download its `wineforline` artifact.
+
 ## Use with LINE Linux Helper
 
+You need the helper from its `main` branch ([#26](https://github.com/Namnarak/line-linux-helper/pull/26),
+not yet released). LINE refuses unsigned Wine DLLs (`NO_SIGNATURE`), and that version re-signs them at launch
+when the Wine build changes.
+
+With an `install.sh` install, point `repair` at the unpacked tarball or at `result`, then launch:
+
 ```bash
-LINE_HELPER_RUNNER_DIR="$PWD/result" line-linux launch
+LINE_HELPER_RUNNER_DIR="$PWD/result" line-linux repair
 ```
 
-This works with an `install.sh` install; the Nix package of the helper sets its own runner. The helper
-replaces its downloaded runner with a link to `result` and keeps using it until you delete
-`~/.local/share/line-linux-helper/runners/wine-11.23-staging-amd64-wow64`, which makes it download the stock one again.
+```bash
+line-linux launch
+```
+
+The Nix package of the helper sets its own runner and ignores this variable. `repair` replaces the downloaded
+runner with a link to your build. To go back to the stock runner, delete
+`~/.local/share/line-linux-helper/runners/wine-11.23-staging-amd64-wow64` and run `line-linux repair` again.
 
 ## License
 

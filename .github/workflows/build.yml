@@ -21,4 +21,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wineforline
-          path: build/*.tar.xz
+          path: build/wineforline-*.tar.xz

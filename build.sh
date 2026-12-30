@@ -26,7 +26,8 @@ for patch in "$root"/patches/*.patch; do
 done
 
 cd obj
-"../wine-$VERSION/configure" --enable-archs=i386,x86_64 --disable-tests --prefix=/
+# no -g: debug symbols make the tree several times larger
+"../wine-$VERSION/configure" --enable-archs=i386,x86_64 --disable-tests --prefix=/ CFLAGS=-O2 CROSSCFLAGS=-O2
 make -j"$(nproc)"
 make install-lib DESTDIR="$work/$NAME"
 

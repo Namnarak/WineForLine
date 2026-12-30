@@ -1,0 +1,34 @@
+ntdll: Refuse to create "name:Zone.Identifier" files.
+
+Unix file systems have no NTFS streams, so downloads got a second visible file.
+---
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index f2e6e5c..1da081b 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -4447,6 +4447,17 @@ NTSTATUS open_unix_file( HANDLE *handle, const char *unix_name, ACCESS_MASK acce
+ }
+ 
+ 
++/* Unix file systems have no NTFS streams, so "name:Zone.Identifier" would become
++ * a second visible file. Answer like a file system without streams. */
++static BOOL is_zone_identifier( const UNICODE_STRING *name )
++{
++    static const WCHAR suffix[] = {':','Z','o','n','e','.','I','d','e','n','t','i','f','i','e','r'};
++    unsigned int len = name->Length / sizeof(WCHAR), want = ARRAY_SIZE(suffix);
++
++    return len > want && !wcsnicmp( name->Buffer + len - want, suffix, want );
++}
++
++
+ /******************************************************************************
+  *              NtCreateFile   (NTDLL.@)
+  */
+@@ -4470,6 +4481,7 @@ NTSTATUS WINAPI NtCreateFile( HANDLE *handle, ACCESS_MASK access, OBJECT_ATTRIBU
+ 
+     *handle = 0;
+     if (!attr || !attr->ObjectName) return STATUS_INVALID_PARAMETER;
++    if (is_zone_identifier( attr->ObjectName )) return STATUS_OBJECT_NAME_INVALID;
+ 
+     if ((options & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT)) && !(access & SYNCHRONIZE))
+         return STATUS_INVALID_PARAMETER;

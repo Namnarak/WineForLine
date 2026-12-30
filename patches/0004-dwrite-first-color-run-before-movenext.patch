@@ -1,0 +1,42 @@
+dwrite: Return the first color run before MoveNext().
+
+Qt calls GetCurrentRun() before MoveNext(); Wine answered E_NOT_VALID_STATE, so
+LINE drew color emoji as blank space.
+---
+diff --git a/dlls/dwrite/font.c b/dlls/dwrite/font.c
+index bf80f89..7859d51 100644
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -6411,6 +6411,16 @@ static HRESULT colorglyphenum_get_current_run(const struct dwrite_colorglyphenum
+     return S_OK;
+ }
+ 
++/* Windows returns the first color layer when GetCurrentRun() is called before
++ * MoveNext(). Qt relies on that. */
++static void colorglyphenum_start(struct dwrite_colorglyphenum *glyphenum)
++{
++    BOOL has_run;
++
++    if (!glyphenum->current_layer && !glyphenum->colorrun.glyphRun.glyphCount)
++        colorglyphenum_MoveNext(&glyphenum->IDWriteColorGlyphRunEnumerator1_iface, &has_run);
++}
++
+ static HRESULT WINAPI colorglyphenum_GetCurrentRun(IDWriteColorGlyphRunEnumerator1 *iface,
+         DWRITE_COLOR_GLYPH_RUN const **run)
+ {
+@@ -6418,6 +6428,7 @@ static HRESULT WINAPI colorglyphenum_GetCurrentRun(IDWriteColorGlyphRunEnumerato
+ 
+     TRACE("%p, %p.\n", iface, run);
+ 
++    colorglyphenum_start(glyphenum);
+     return colorglyphenum_get_current_run(glyphenum, (DWRITE_COLOR_GLYPH_RUN1 const **)run);
+ }
+ 
+@@ -6428,6 +6439,7 @@ static HRESULT WINAPI colorglyphenum1_GetCurrentRun(IDWriteColorGlyphRunEnumerat
+ 
+     TRACE("%p, %p.\n", iface, run);
+ 
++    colorglyphenum_start(glyphenum);
+     return colorglyphenum_get_current_run(glyphenum, run);
+ }
+ 

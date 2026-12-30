@@ -1,0 +1,105 @@
+ntdll: Implement ProcessImageFileMapping.
+
+LINE 26.7 refuses its photo viewer, call window and updater without it.
+https://bugs.winehq.org/show_bug.cgi?id=61040
+---
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+index 1d10948..6b9495a 100644
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -34,6 +34,7 @@
+ #include <string.h>
+ #include <time.h>
+ #include <sys/socket.h>
++#include <sys/stat.h>
+ #include <sys/time.h>
+ #ifdef HAVE_SYS_TIMES_H
+ # include <sys/times.h>
+@@ -1082,6 +1083,52 @@ void fill_vm_counters( VM_COUNTERS_EX *pvmi, int unix_pid )
+         ret = STATUS_INVALID_INFO_CLASS; \
+         break
+ 
++/* ProcessImageFileMapping: is this file the image the process runs from?
++ * Windows compares the mapped image; this compares the file now at its path. */
++static NTSTATUS compare_image_file( HANDLE process, HANDLE file )
++{
++    WCHAR path[2048];
++    UNICODE_STRING name;
++    OBJECT_ATTRIBUTES attr;
++    IO_STATUS_BLOCK io;
++    HANDLE image;
++    struct stat image_st, file_st;
++    int image_fd, file_fd, image_close, file_close;
++    unsigned int status;
++
++    SERVER_START_REQ( get_process_image_name )
++    {
++        req->handle = wine_server_obj_handle( process );
++        req->win32  = 0;
++        wine_server_set_reply( req, path, sizeof(path) );
++        status = wine_server_call( req );
++        name.Length = name.MaximumLength = wine_server_reply_size( reply );
++        name.Buffer = path;
++    }
++    SERVER_END_REQ;
++    if (status) return status;
++
++    if ((status = server_get_unix_fd( file, 0, &file_fd, &file_close, NULL, NULL ))) return status;
++
++    status = STATUS_UNSUCCESSFUL;
++    InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    if (!NtOpenFile( &image, FILE_READ_ATTRIBUTES, &attr, &io,
++                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0 ))
++    {
++        if (!server_get_unix_fd( image, 0, &image_fd, &image_close, NULL, NULL ))
++        {
++            if (!fstat( image_fd, &image_st ) && !fstat( file_fd, &file_st ) &&
++                image_st.st_dev == file_st.st_dev && image_st.st_ino == file_st.st_ino)
++                status = STATUS_SUCCESS;
++            if (image_close) close( image_fd );
++        }
++        NtClose( image );
++    }
++    if (file_close) close( file_fd );
++    return status;
++}
++
++
+ /**********************************************************************
+  *           NtQueryInformationProcess  (NTDLL.@)
+  */
+@@ -1444,6 +1491,12 @@ NTSTATUS WINAPI NtQueryInformationProcess( HANDLE handle, PROCESSINFOCLASS class
+         }
+         break;
+ 
++    case ProcessImageFileMapping:
++        if (size != sizeof(HANDLE)) return STATUS_INFO_LENGTH_MISMATCH;
++        if (!info) return STATUS_ACCESS_VIOLATION;
++        ret = compare_image_file( handle, *(HANDLE *)info );
++        break;
++
+     case ProcessImageFileName:
+         /* FIXME: Should return a device path */
+     case ProcessImageFileNameWin32:
+diff --git a/dlls/wow64/process.c b/dlls/wow64/process.c
+index 16ea098..83eed27 100644
+--- a/dlls/wow64/process.c
++++ b/dlls/wow64/process.c
+@@ -714,6 +714,17 @@ NTSTATUS WINAPI wow64_NtQueryInformationProcess( UINT *args )
+         if (retlen) *retlen = sizeof(SECTION_IMAGE_INFORMATION32);
+         return STATUS_INFO_LENGTH_MISMATCH;
+ 
++    case ProcessImageFileMapping:  /* HANDLE */
++        if (len == sizeof(ULONG))
++        {
++            HANDLE file = LongToHandle( *(LONG *)ptr );
++
++            if (!(status = NtQueryInformationProcess( handle, class, &file, sizeof(file), NULL )) && retlen)
++                *retlen = 0;
++            return status;
++        }
++        return STATUS_INFO_LENGTH_MISMATCH;
++
+     default:
+         FIXME( "unsupported class %u\n", class );
+         return STATUS_INVALID_INFO_CLASS;
